@@ -62,7 +62,11 @@ ActivityPub.inbox = require('./inbox');
 ActivityPub.mocks = require('./mocks');
 ActivityPub.notes = require('./notes');
 ActivityPub.contexts = require('./contexts');
-ActivityPub.actors = require('./actors');
+// Lazy-loaded to prevent circular dependency with ./index
+Object.defineProperty(ActivityPub, 'actors', {
+    get: () => require('./actors'),
+    configurable: true,
+});
 ActivityPub.instances = require('./instances');
 ActivityPub.feps = require('./feps');
 ActivityPub.rules = require('./rules');

@@ -1,5 +1,7 @@
 'use strict';
 
+const { getFollowers, getLocalFollowCounts } = require('./actors.followers');
+const { remove, removeGroup, prune } = require('./actors.cleanup');
 const nconf = require('nconf');
 const winston = require('winston');
 const _ = require('lodash');
@@ -18,7 +20,6 @@ const failedWebfingerCache = TTLCache({
 	ttl: 1000 * 60 * 10, // 10 minutes
 });
 
-const activitypub = module.parent.exports;
 
 const Actors = module.exports;
 Actors._followerCache = TTLCache({
@@ -51,21 +52,21 @@ Actors.qualify = async (ids, options = {}) => {
 	ids = ids.filter(id => !utils.isNumber(id));
 
 	// Filter out constants
-	ids = ids.filter(id => !activitypub._constants.acceptablePublicAddresses.includes(id));
+	ids = ids.filter(id => !getActivityPub()._constants.acceptablePublicAddresses.includes(id));
 
 	// Translate webfinger handles to uris
 	ids = (await Promise.all(ids.map(async (id) => {
 		const originalId = id;
-		if (activitypub.helpers.isWebfinger(id)) {
+		if (getActivityPub().helpers.isWebfinger(id)) {
 			const host = id.replace(/^(acct:|@)/, '').split('@')[1];
 			if (host === nconf.get('url_parsed').host) { // do not assert loopback ids
 				return 'loopback';
 			}
 
-			({ actorUri: id } = await activitypub.helpers.query(id));
+			({ actorUri: id } = await getActivityPub().helpers.query(id));
 		}
 		// ensure the final id is a valid URI
-		if (!id || !activitypub.helpers.isUri(id)) {
+		if (!id || !getActivityPub().helpers.isUri(id)) {
 			failedWebfingerCache.set(originalId, true);
 			return;
 		}
@@ -78,7 +79,7 @@ Actors.qualify = async (ids, options = {}) => {
 	}
 
 	// Filter out loopback uris
-	if (!meta.config.activitypubAllowLoopback) {
+	if (!meta.config.getActivityPub()AllowLoopback) {
 		ids = ids.filter(uri => uri !== 'loopback' && new URL(uri).host !== nconf.get('url_parsed').host);
 	}
 
@@ -95,7 +96,7 @@ Actors.qualify = async (ids, options = {}) => {
 
 	// Only assert those who haven't been seen recently (configurable), unless update flag passed in (force refresh)
 	if (!options.update) {
-		const upperBound = Date.now() - (1000 * 60 * 60 * 24 * meta.config.activitypubUserPruneDays);
+		const upperBound = Date.now() - (1000 * 60 * 60 * 24 * meta.config.getActivityPub()UserPruneDays);
 		const lastCrawled = await db.sortedSetScores('usersRemote:lastCrawled', ids.map(id => ((typeof id === 'object' && id.hasOwnProperty('id')) ? id.id : id)));
 		ids = ids.filter((id, idx) => {
 			const timestamp = lastCrawled[idx];
@@ -122,7 +123,7 @@ Actors.assert = async (ids, options = {}) => {
 		return ids;
 	}
 
-	activitypub.helpers.log(`[activitypub/actors] Asserting ${ids.length} actor(s)`);
+	getActivityPub().helpers.log(`[getActivityPub()/actors] Asserting ${ids.length} actor(s)`);
 
 	// NOTE: MAKE SURE EVERY DB ADDITION HAS A CORRESPONDING REMOVAL IN ACTORS.REMOVE!
 
@@ -132,11 +133,11 @@ Actors.assert = async (ids, options = {}) => {
 	const categories = new Set();
 	let actors = await Promise.all(ids.map(async (id) => {
 		try {
-			activitypub.helpers.log(`[activitypub/actors] Processing ${id}`);
-			const actor = (typeof id === 'object' && id.hasOwnProperty('id')) ? id : await activitypub.get('uid', 0, id, { cache: process.env.CI === 'true' });
+			getActivityPub().helpers.log(`[getActivityPub()/actors] Processing ${id}`);
+			const actor = (typeof id === 'object' && id.hasOwnProperty('id')) ? id : await getActivityPub().get('uid', 0, id, { cache: process.env.CI === 'true' });
 			// webfinger backreference check
 			const { hostname: domain } = new URL(id);
-			const { actorUri: canonicalId } = await activitypub.helpers.query(`${actor.preferredUsername}@${domain}`);
+			const { actorUri: canonicalId } = await getActivityPub().helpers.query(`${actor.preferredUsername}@${domain}`);
 			if (id !== canonicalId) {
 				return null;
 			}
@@ -144,20 +145,20 @@ Actors.assert = async (ids, options = {}) => {
 
 			let typeOk = false;
 			if (Array.isArray(actor.type)) {
-				typeOk = actor.type.some(type => activitypub._constants.acceptableActorTypes.has(type));
-				if (!typeOk && actor.type.some(type => activitypub._constants.acceptableGroupTypes.has(type))) {
+				typeOk = actor.type.some(type => getActivityPub()._constants.acceptableActorTypes.has(type));
+				if (!typeOk && actor.type.some(type => getActivityPub()._constants.acceptableGroupTypes.has(type))) {
 					categories.add(actor.id);
 				}
 			} else {
-				typeOk = activitypub._constants.acceptableActorTypes.has(actor.type);
-				if (!typeOk && activitypub._constants.acceptableGroupTypes.has(actor.type)) {
+				typeOk = getActivityPub()._constants.acceptableActorTypes.has(actor.type);
+				if (!typeOk && getActivityPub()._constants.acceptableGroupTypes.has(actor.type)) {
 					categories.add(actor.id);
 				}
 			}
 
 			if (
 				!typeOk ||
-				!activitypub._constants.requiredActorProps.every(prop => actor.hasOwnProperty(prop))
+				!getActivityPub()._constants.requiredActorProps.every(prop => actor.hasOwnProperty(prop))
 			) {
 				return null;
 			}
@@ -165,14 +166,14 @@ Actors.assert = async (ids, options = {}) => {
 			// Follow counts
 			try {
 				const [followers, following] = await Promise.all([
-					actor.followers ? activitypub.get('uid', 0, actor.followers) : { totalItems: 0 },
-					actor.following ? activitypub.get('uid', 0, actor.following) : { totalItems: 0 },
+					actor.followers ? getActivityPub().get('uid', 0, actor.followers) : { totalItems: 0 },
+					actor.following ? getActivityPub().get('uid', 0, actor.following) : { totalItems: 0 },
 				]);
 				actor.followerCount = followers.totalItems;
 				actor.followingCount = following.totalItems;
 			} catch (e) {
 				// no action required
-				activitypub.helpers.log(`[activitypub/actor.assert] Unable to retrieve follower counts for ${actor.id}`);
+				getActivityPub().helpers.log(`[getActivityPub()/actor.assert] Unable to retrieve follower counts for ${actor.id}`);
 			}
 			// Save url for backreference
 			const url = Array.isArray(actor.url) ? actor.url.shift() : actor.url;
@@ -181,7 +182,7 @@ Actors.assert = async (ids, options = {}) => {
 			}
 
 			// Save followers url for backreference
-			if (actor.hasOwnProperty('followers') && activitypub.helpers.isUri(actor.followers)) {
+			if (actor.hasOwnProperty('followers') && getActivityPub().helpers.isUri(actor.followers)) {
 				followersUrlMap.set(actor.followers, actor.id);
 			}
 
@@ -196,7 +197,7 @@ Actors.assert = async (ids, options = {}) => {
 					try {
 						await user.deleteAccount(id);
 					} catch (e) {
-						await activitypub.actors.remove(id);
+						await getActivityPub().actors.remove(id);
 					}
 				}
 			}
@@ -210,7 +211,7 @@ Actors.assert = async (ids, options = {}) => {
 	}
 
 	// Build userData object for storage
-	const profiles = (await activitypub.mocks.profile(actors)).filter(Boolean);
+	const profiles = (await getActivityPub().mocks.profile(actors)).filter(Boolean);
 	const now = Date.now();
 
 	const bulkSet = profiles.reduce((memo, profile) => {
@@ -300,7 +301,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 		return ids;
 	}
 
-	activitypub.helpers.log(`[activitypub/actors] Asserting ${ids.length} group(s)`);
+	getActivityPub().helpers.log(`[getActivityPub()/actors] Asserting ${ids.length} group(s)`);
 
 	// NOTE: MAKE SURE EVERY DB ADDITION HAS A CORRESPONDING REMOVAL IN ACTORS.REMOVEGROUP!
 
@@ -309,23 +310,23 @@ Actors.assertGroup = async (ids, options = {}) => {
 	const pubKeysMap = new Map();
 	let groups = await Promise.all(ids.map(async (id) => {
 		try {
-			activitypub.helpers.log(`[activitypub/actors] Processing group ${id}`);
-			const actor = (typeof id === 'object' && id.hasOwnProperty('id')) ? id : await activitypub.get('uid', 0, id, { cache: process.env.CI === 'true' });
+			getActivityPub().helpers.log(`[getActivityPub()/actors] Processing group ${id}`);
+			const actor = (typeof id === 'object' && id.hasOwnProperty('id')) ? id : await getActivityPub().get('uid', 0, id, { cache: process.env.CI === 'true' });
 
 			// webfinger backreference check
 			const { hostname: domain } = new URL(id);
-			const { actorUri: canonicalId } = await activitypub.helpers.query(`${actor.preferredUsername}@${domain}`);
+			const { actorUri: canonicalId } = await getActivityPub().helpers.query(`${actor.preferredUsername}@${domain}`);
 			if (id !== canonicalId) {
 				return null;
 			}
 
 			const typeOk = Array.isArray(actor.type) ?
-				actor.type.some(type => activitypub._constants.acceptableGroupTypes.has(type)) :
-				activitypub._constants.acceptableGroupTypes.has(actor.type);
+				actor.type.some(type => getActivityPub()._constants.acceptableGroupTypes.has(type)) :
+				getActivityPub()._constants.acceptableGroupTypes.has(actor.type);
 
 			if (
 				!typeOk ||
-				!activitypub._constants.requiredActorProps.every(prop => actor.hasOwnProperty(prop))
+				!getActivityPub()._constants.requiredActorProps.every(prop => actor.hasOwnProperty(prop))
 			) {
 				return null;
 			}
@@ -337,7 +338,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 			}
 
 			// Save followers url for backreference
-			if (actor.hasOwnProperty('followers') && activitypub.helpers.isUri(actor.followers)) {
+			if (actor.hasOwnProperty('followers') && getActivityPub().helpers.isUri(actor.followers)) {
 				followersUrlMap.set(actor.followers, actor.id);
 			}
 
@@ -359,7 +360,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 	groups = groups.filter(Boolean); // remove unresolvable actors
 
 	// Build categoryData object for storage
-	const categoryObjs = (await activitypub.mocks.category(groups)).filter(Boolean);
+	const categoryObjs = (await getActivityPub().mocks.category(groups)).filter(Boolean);
 	const now = Date.now();
 
 	const bulkSet = categoryObjs.reduce((memo, category) => {
@@ -409,7 +410,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 
 	// Privilege mask
 	const [masksAdd, masksRemove] = categoryObjs.reduce(([add, remove], category) => {
-		(category?._activitypub?.postingRestrictedToMods ? add : remove).push(`cid:${category.cid}:privilegeMask`);
+		(category?._getActivityPub()?.postingRestrictedToMods ? add : remove).push(`cid:${category.cid}:privilegeMask`);
 		return [add, remove];
 	}, [[], []]);
 
@@ -425,286 +426,16 @@ Actors.assertGroup = async (ids, options = {}) => {
 	return categoryObjs;
 };
 
-Actors.getFollowers = async (id) => {
-	/**
-	 * Returns followers by local or remote id. Pass in a...
-	 *  - Remote id: returns local uids/cids that follow
-	 *  - Local id: returns remote uids that follow
-	 */
-	let response = Actors._followerCache.get(id);
-	if (response) {
-		return response;
-	}
+Actors.getFollowers = getFollowers;
 
-	response = {
-		uids: new Set(),
-		cids: new Set(),
-	};
+Actors.getLocalFollowCounts =getLocalFollowCounts;
 
-	const [isUser, isCategory] = await Promise.all([
-		user.exists(id),
-		categories.exists(id),
-	]);
+Actors.remove = remove;
 
-	if (isUser) {
-		const members = await db.getSortedSetMembers(`followersRemote:${id}`);
+Actors.removeGroup = removeGroup;
 
-		members.forEach((id) => {
-			if (id.startsWith('cid|') && utils.isNumber(id.slice(4))) {
-				response.cids.add(parseInt(id.slice(4), 10));
-			} else {
-				response.uids.add(utils.isNumber(id) ? parseInt(id, 10) : id);
-			}
-		});
-	} else if (isCategory) {
-		// Internally, users are different, they follow via watch state instead
-		// Possibly refactor to store in followersRemote:${id} too??
-		const members = await db.getSortedSetRangeByScore(`cid:${id}:uid:watch:state`, 0, -1, categories.watchStates.tracking, categories.watchStates.watching);
-		members.forEach((uid) => {
-			response.uids.add(uid);
-		});
+Actors.prune =prune;
 
-		const cids = await db.getSortedSetMembers(`followersRemote:${id}`);
-		cids.forEach((id) => {
-			if (id.startsWith('cid|') && utils.isNumber(id.slice(4))) {
-				response.cids.add(parseInt(id.slice(4), 10));
-			}
-		});
-	}
-
-	Actors._followerCache.set(id, response);
-	return response;
-};
-
-Actors.getLocalFollowCounts = async (actors) => {
-	const isArray = Array.isArray(actors);
-	if (!isArray) {
-		actors = [actors];
-	}
-
-	const validActors = actors.filter(actor => activitypub.helpers.isUri(actor));
-	const followerKeys = validActors.map(actor => `followersRemote:${actor}`);
-	const followingKeys = validActors.map(actor => `followingRemote:${actor}`);
-
-	const [followersCounts, followingCounts] = await Promise.all([
-		db.sortedSetsCard(followerKeys),
-		db.sortedSetsCard(followingKeys),
-	]);
-	const actorToCounts = _.zipObject(validActors, validActors.map(
-		(a, idx) => ({ followers: followersCounts[idx], following: followingCounts[idx] })
-	));
-	const results = actors.map((actor) => {
-		if (!actorToCounts.hasOwnProperty(actor)) {
-			return { followers: 0, following: 0 };
-		}
-		return {
-			followers: actorToCounts[actor].followers,
-			following: actorToCounts[actor].following,
-		};
-	});
-
-	return isArray ? results : results[0];
-};
-
-Actors.remove = async (id) => {
-	/**
-	 * Remove ActivityPub related metadata pertaining to a remote id
-	 *
-	 * Note: don't call this directly! It is called as part of user.deleteAccount
-	 */
-	const exists = await db.isSortedSetMember('usersRemote:lastCrawled', id);
-	if (!exists) {
-		return false;
-	}
-
-	let { username, fullname, url, followersUrl } = await user.getUserFields(id, ['username', 'fullname', 'url', 'followersUrl']);
-	username = username.toLowerCase();
-
-	const bulkRemove = [
-		['ap.preferredUsername:sorted', `${username}:${id}`],
-	];
-	if (fullname) {
-		bulkRemove.push(['ap.name:sorted', `${fullname.toLowerCase()}:${id}`]);
-	}
-
-	await Promise.all([
-		db.sortedSetRemoveBulk(bulkRemove),
-		db.deleteObjectField('handle:uid', username),
-		db.deleteObjectField('followersUrl:uid', followersUrl),
-		db.deleteObjectField('remoteUrl:uid', url),
-		db.delete(`userRemote:${id}:keys`),
-	]);
-
-	await Promise.all([
-		db.delete(`userRemote:${id}`),
-		db.sortedSetRemove('usersRemote:lastCrawled', id),
-	]);
-};
-
-Actors.removeGroup = async (id) => {
-	/**
-	 * Remove ActivityPub related metadata pertaining to a remote id
-	 *
-	 * Note: don't call this directly! It is called as part of categories.purge
-	 */
-	const exists = await db.isSortedSetMember('usersRemote:lastCrawled', id);
-	if (!exists) {
-		return false;
-	}
-
-	let { slug, name, url, followersUrl } = await categories.getCategoryFields(id, ['slug', 'name', 'url', 'followersUrl']);
-	slug = slug.toLowerCase();
-
-	const bulkRemove = [
-		['categories:name', `${slug}:${id}`],
-	];
-	if (name) {
-		bulkRemove.push(['categories:name', `${name.toLowerCase()}:${id}`]);
-	}
-
-	await Promise.all([
-		db.sortedSetRemoveBulk(bulkRemove),
-		db.deleteObjectField('handle:cid', slug),
-		db.deleteObjectField('followersUrl:cid', followersUrl),
-		db.deleteObjectField('remoteUrl:cid', url),
-		db.delete(`categoryRemote:${id}:keys`),
-	]);
-
-	await Promise.all([
-		db.delete(`categoryRemote:${id}`),
-		db.sortedSetRemove('usersRemote:lastCrawled', id),
-	]);
-};
-
-Actors.prune = async () => {
-	/**
-	 * Clear out remote user accounts that do not have content on the forum anywhere
-	 */
-	activitypub.helpers.log('[actors/prune] Started scheduled pruning of remote user accounts and categories');
-
-	const days = parseInt(meta.config.activitypubUserPruneDays, 10);
-	const timestamp = Date.now() - (1000 * 60 * 60 * 24 * days);
-	const ids = await db.getSortedSetRangeByScore('usersRemote:lastCrawled', 0, 500, '-inf', timestamp);
-	if (!ids.length) {
-		activitypub.helpers.log('[actors/prune] No remote actors to prune, all done.');
-		return {
-			counts: {
-				deleted: 0,
-				missing: 0,
-				preserved: 0,
-			},
-			preserved: new Set(),
-		};
-	}
-
-	activitypub.helpers.log(`[actors/prune] Found ${ids.length} remote actors last crawled more than ${days} days ago`);
-	let deletionCount = 0;
-	let deletionCountNonExisting = 0;
-	let notDeletedDueToLocalContent = 0;
-	const preservedIds = [];
-	const cleanupUids = [];
-
-	await batch.processArray(ids, async (ids) => {
-		const exists = await Promise.all([
-			db.exists(ids.map(id => `userRemote:${id}`)),
-			db.exists(ids.map(id => `categoryRemote:${id}`)),
-		]);
-
-		let uids = new Set();
-		let cids = new Set();
-		const missing = new Set();
-		ids.forEach((id, idx) => {
-			switch (true) {
-				case exists[0][idx]: {
-					uids.add(id);
-					break;
-				}
-
-				case exists[1][idx]: {
-					cids.add(id);
-					break;
-				}
-
-				default: {
-					missing.add(id);
-					break;
-				}
-			}
-		});
-		uids = Array.from(uids);
-		cids = Array.from(cids);
-
-		// Remote users
-		const [postCounts, roomCounts, followCounts] = await Promise.all([
-			db.sortedSetsCard(uids.map(uid => `uid:${uid}:posts`)),
-			db.sortedSetsCard(uids.map(uid => `uid:${uid}:chat:rooms`)),
-			Actors.getLocalFollowCounts(uids),
-		]);
-
-		await Promise.all(uids.map(async (uid, idx) => {
-			const { followers, following } = followCounts[idx];
-			const postCount = postCounts[idx];
-			const roomCount = roomCounts[idx];
-			if ([postCount, roomCount, followers, following].every(metric => metric < 1)) {
-				try {
-					await user.deleteAccount(uid);
-					deletionCount += 1;
-				} catch (err) {
-					winston.error(`Failed to delete user with uid ${uid}: ${err.stack}`);
-					if (err.message === '[[error:no-user]]') {
-						cleanupUids.push(uid);
-					}
-				}
-			} else {
-				notDeletedDueToLocalContent += 1;
-				preservedIds.push(uid);
-			}
-		}));
-
-		if (cleanupUids.length) {
-			await Promise.all([
-				db.sortedSetRemove('usersRemote:lastCrawled', cleanupUids),
-				db.deleteAll(cleanupUids.map(uid => `userRemote:${uid}`)),
-			]);
-			winston.info(`[actors/prune] Cleaned up ${cleanupUids.length} remote users that were not found in the database.`);
-		}
-
-		// Remote categories
-		let counts = await categories.getCategoriesFields(cids, ['topic_count']);
-		counts = counts.map(count => count.topic_count);
-		await Promise.all(cids.map(async (cid, idx) => {
-			const topicCount = counts[idx];
-			if (topicCount === 0) {
-				try {
-					await categories.purge(cid, 0);
-					deletionCount += 1;
-				} catch (err) {
-					winston.error(err.stack);
-				}
-			} else {
-				notDeletedDueToLocalContent += 1;
-				preservedIds.push(cid);
-			}
-		}));
-
-		deletionCountNonExisting += missing.size;
-		await db.sortedSetRemove('usersRemote:lastCrawled', Array.from(missing));
-		// update timestamp in usersRemote:lastCrawled so we don't try to delete users
-		// with content over and over
-		const now = Date.now();
-		await db.sortedSetAdd('usersRemote:lastCrawled', preservedIds.map(() => now), preservedIds);
-	}, {
-		batch: 50,
-		interval: 1000,
-	});
-
-	activitypub.helpers.log(`[actors/prune] ${deletionCount} remote users pruned. ${deletionCountNonExisting} did not exist. ${notDeletedDueToLocalContent} not deleted due to local content`);
-	return {
-		counts: {
-			deleted: deletionCount,
-			missing: deletionCountNonExisting,
-			preserved: notDeletedDueToLocalContent,
-		},
-		preserved: new Set(preservedIds),
-	};
-};
+const getActivityPub = () => {
+	require('./index'); // avoid circular require issues
+}
