@@ -1,0 +1,8 @@
+src/install.js:87:	// TODO: better behaviour would be to support overrides per value, i.e. in order of priority (generic pattern):
+src/middleware/render.js:331:			templateValues: headerFooterData, // TODO: deprecate
+src/middleware/render.js:343:			templateValues: headerFooterData, // TODO: deprecate
+src/middleware/render.js:363:			templateValues: headerFooterData, // TODO: deprecate
+src/middleware/render.js:375:			templateValues: headerFooterData, // TODO: deprecate
+src/database/redis/transaction.js:4:	// TODO
+src/database/mongo/transaction.js:4:	// TODO
+src/topics/unread.js:346:		// TODO: remove in 4.x

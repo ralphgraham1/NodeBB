@@ -1,0 +1,22 @@
+src/request.js:75:// Initialize fetch - somewhat hacky, but it's required for globalDispatcher to be available
+src/request.js:107:	// Workaround for https://github.com/nodejs/undici/issues/1305
+src/install.js:87:	// TODO: better behaviour would be to support overrides per value, i.e. in order of priority (generic pattern):
+src/database/redis/transaction.js:4:	// TODO
+src/middleware/activitypub.js:165:// todo: deprecate... this should be handled in actor and note assertion methods instead, or perhaps via helper fn
+src/middleware/render.js:331:			templateValues: headerFooterData, // TODO: deprecate
+src/middleware/render.js:343:			templateValues: headerFooterData, // TODO: deprecate
+src/middleware/render.js:363:			templateValues: headerFooterData, // TODO: deprecate
+src/middleware/render.js:375:			templateValues: headerFooterData, // TODO: deprecate
+src/database/mongo/transaction.js:4:	// TODO
+src/user/notifications.js:248:		bodyShort: `[[user:username-taken-workaround, ${username}]]`,
+src/cli/colors.js:3:// todo: replace with styleText from node:util in node 20+
+src/activitypub/notes.js:319:	// todo: context stuff
+src/controllers/404.js:32:		// todo: separate logging of AP 404s
+src/activitypub/mocks.js:560:		// image, // todo once categories have cover photos
+src/activitypub/mocks.js:920:		// attachment: [], // todo
+src/activitypub/mocks.js:921:		// replies: `${id}/replies`, // todo
+src/activitypub/inbox.js:623:	// todo: "actor" in this case should be the one in object, no?
+src/controllers/write/topics.js:137:	// todo: move controller logic to src/api/topics.js
+src/controllers/activitypub/actors.js:45:	// todo: view:users priv gate
+src/categories/data.js:29:	class: '', // todo
+src/topics/unread.js:346:		// TODO: remove in 4.x
