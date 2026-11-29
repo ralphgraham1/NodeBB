@@ -79,7 +79,7 @@ Actors.qualify = async (ids, options = {}) => {
 	}
 
 	// Filter out loopback uris
-	if (!meta.config.getActivityPub()AllowLoopback) {
+	if (!meta.config.activitypubAllowLoopback) {
 		ids = ids.filter(uri => uri !== 'loopback' && new URL(uri).host !== nconf.get('url_parsed').host);
 	}
 
@@ -96,7 +96,7 @@ Actors.qualify = async (ids, options = {}) => {
 
 	// Only assert those who haven't been seen recently (configurable), unless update flag passed in (force refresh)
 	if (!options.update) {
-		const upperBound = Date.now() - (1000 * 60 * 60 * 24 * meta.config.getActivityPub()UserPruneDays);
+		const upperBound = Date.now() - (1000 * 60 * 60 * 24 * meta.config.activitypubUserPruneDays);
 		const lastCrawled = await db.sortedSetScores('usersRemote:lastCrawled', ids.map(id => ((typeof id === 'object' && id.hasOwnProperty('id')) ? id.id : id)));
 		ids = ids.filter((id, idx) => {
 			const timestamp = lastCrawled[idx];
@@ -123,7 +123,7 @@ Actors.assert = async (ids, options = {}) => {
 		return ids;
 	}
 
-	getActivityPub().helpers.log(`[getActivityPub()/actors] Asserting ${ids.length} actor(s)`);
+	getActivityPub().helpers.log(`[activitypub/actors] Asserting ${ids.length} actor(s)`);
 
 	// NOTE: MAKE SURE EVERY DB ADDITION HAS A CORRESPONDING REMOVAL IN ACTORS.REMOVE!
 
@@ -133,7 +133,7 @@ Actors.assert = async (ids, options = {}) => {
 	const categories = new Set();
 	let actors = await Promise.all(ids.map(async (id) => {
 		try {
-			getActivityPub().helpers.log(`[getActivityPub()/actors] Processing ${id}`);
+			getActivityPub().helpers.log(`[activitypub/actors] Processing ${id}`);
 			const actor = (typeof id === 'object' && id.hasOwnProperty('id')) ? id : await getActivityPub().get('uid', 0, id, { cache: process.env.CI === 'true' });
 			// webfinger backreference check
 			const { hostname: domain } = new URL(id);
@@ -173,7 +173,7 @@ Actors.assert = async (ids, options = {}) => {
 				actor.followingCount = following.totalItems;
 			} catch (e) {
 				// no action required
-				getActivityPub().helpers.log(`[getActivityPub()/actor.assert] Unable to retrieve follower counts for ${actor.id}`);
+				getActivityPub().helpers.log(`[activitypub/actor.assert] Unable to retrieve follower counts for ${actor.id}`);
 			}
 			// Save url for backreference
 			const url = Array.isArray(actor.url) ? actor.url.shift() : actor.url;
@@ -301,7 +301,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 		return ids;
 	}
 
-	getActivityPub().helpers.log(`[getActivityPub()/actors] Asserting ${ids.length} group(s)`);
+	getActivityPub().helpers.log(`[activitypub/actors] Asserting ${ids.length} group(s)`);
 
 	// NOTE: MAKE SURE EVERY DB ADDITION HAS A CORRESPONDING REMOVAL IN ACTORS.REMOVEGROUP!
 
@@ -310,7 +310,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 	const pubKeysMap = new Map();
 	let groups = await Promise.all(ids.map(async (id) => {
 		try {
-			getActivityPub().helpers.log(`[getActivityPub()/actors] Processing group ${id}`);
+			getActivityPub().helpers.log(`[activitypub/actors] Processing group ${id}`);
 			const actor = (typeof id === 'object' && id.hasOwnProperty('id')) ? id : await getActivityPub().get('uid', 0, id, { cache: process.env.CI === 'true' });
 
 			// webfinger backreference check
@@ -410,7 +410,7 @@ Actors.assertGroup = async (ids, options = {}) => {
 
 	// Privilege mask
 	const [masksAdd, masksRemove] = categoryObjs.reduce(([add, remove], category) => {
-		(category?._getActivityPub()?.postingRestrictedToMods ? add : remove).push(`cid:${category.cid}:privilegeMask`);
+		(category?._activitypub?.postingRestrictedToMods ? add : remove).push(`cid:${category.cid}:privilegeMask`);
 		return [add, remove];
 	}, [[], []]);
 
@@ -437,5 +437,5 @@ Actors.removeGroup = removeGroup;
 Actors.prune =prune;
 
 const getActivityPub = () => {
-	require('./index'); // avoid circular require issues
-}
+	return require('./index'); // avoid circular require issues
+};
